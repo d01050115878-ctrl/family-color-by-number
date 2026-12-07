@@ -216,8 +216,8 @@ function renderChips() {
   }
 }
 function diffOf(c) {
-  const n = Math.max(c.w, c.h);
-  return n <= 24 ? ['쉬움', 'easy'] : n <= 32 ? ['보통', 'mid'] : n <= 48 ? ['어려움', 'hard'] : ['도전', 'chal'];
+  const n = c.w * c.h;
+  return n <= 600 ? ['쉬움', 'easy'] : n <= 1700 ? ['보통', 'mid'] : n <= 4500 ? ['어려움', 'hard'] : ['도전', 'chal'];
 }
 function drawThumb(canvas, c, painted, full) {
   canvas.width = c.w; canvas.height = c.h;
