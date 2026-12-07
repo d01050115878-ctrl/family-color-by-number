@@ -309,8 +309,6 @@ function openPic(id) {
   showScreen('play');
   buildPalette(); syncItems();
   resize(); fitView(); updateProgress();
-  // 칸이 작아 숫자가 안 보이면 숫자가 보이도록 가운데를 확대해서 시작
-  if (!P.finished && view.s < 16) setTimeout(() => { if (P && P.id === id) animateTo(Math.min(view.max, 18), P.w / 2, P.h / 2, 700); }, 450);
   if (P.finished) setTimeout(() => showComplete(false), 250);
   else if (P.ok === 0) toast('번호를 고르고 🖌️브러시로 쓱쓱 문질러요', 2600);
 }
@@ -570,7 +568,7 @@ function resize() {
 }
 window.addEventListener('resize', () => { if (P) resize(); });
 function limits() {
-  const fit = Math.min(cw / P.w, ch / P.h) * 0.94;
+  const fit = Math.min((cw - 8) / P.w, (ch - 8) / P.h);
   view.min = fit * 0.6; view.max = Math.max(fit * 2, 70);
   return fit;
 }
@@ -611,7 +609,7 @@ function numSprite(n, col, fs) {
   let c = numCache.get(key);
   if (c) return c;
   if (numCache.size > 1500) numCache.clear();
-  const font = `600 ${fs}px system-ui, -apple-system, 'Malgun Gothic', sans-serif`;
+  const font = `700 ${fs}px system-ui, -apple-system, 'Malgun Gothic', sans-serif`;
   c = document.createElement('canvas');
   c.cw = Math.ceil(fs * 1.4); c.ch = Math.ceil(fs * 1.3);
   c.width = Math.ceil(c.cw * dpr); c.height = Math.ceil(c.ch * dpr);
@@ -656,7 +654,7 @@ function draw() {
     ctx.fillRect(ox + x * s - 0.25, oy + y * s - 0.25, s + 0.75, s + 0.75);
   }
   if (showNum) {
-    const fs = Math.max(3, Math.min(26, Math.round(s * (s < 10 ? 0.6 : 0.5))));
+    const fs = Math.max(3, Math.min(26, Math.round(s * (s < 12 ? 0.66 : 0.52))));
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = y * w + x, t = data[i], p = painted[i];
       if (p === t + 1) continue;
