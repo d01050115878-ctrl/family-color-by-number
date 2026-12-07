@@ -999,5 +999,7 @@ $('#mMake').onclick = () => {
 // ---------------- 시작 ----------------
 renderChips();
 renderGallery();
-if (!store.get(KEY.seen)) { openModal('howto'); store.set(KEY.seen, '1'); }
+const deep = /[#&]pic=([\w-]+)/.exec(location.hash);
+if (deep) { store.set(KEY.seen, '1'); openPic(deep[1]); }
+else if (!store.get(KEY.seen)) { openModal('howto'); store.set(KEY.seen, '1'); }
 })();
