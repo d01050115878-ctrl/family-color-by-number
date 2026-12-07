@@ -447,10 +447,7 @@ function commit() {
   if (P.ok === P.n && !P.finished) { endStroke(); complete(); return; }
   if (newly.length) {
     sfx.colorDone();
-    toast(newly.length === 1 ? `${newly[0] + 1}번 색 완성! 🎉` : `${newly.length}가지 색 완성! 🎉`);
-    if (P.left[P.sel] === 0) {
-      for (let d = 1; d <= P.left.length; d++) { const k = (P.sel + d) % P.left.length; if (P.left[k] > 0) { selectColor(k, false); break; } }
-    }
+    toast(newly.length === 1 ? `${newly[0] + 1}번 색 완성! 🎉 다음 번호를 골라요` : `${newly.length}가지 색 완성! 🎉`);
   }
 }
 // 브러시: 고른 번호 칸만 칠함. tap + 1칸 브러시일 때만 틀린 칸 표시
