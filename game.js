@@ -11,7 +11,8 @@ const KEY = {
   prog: (id) => 'cbn:prog:' + id,
   done: (id) => 'cbn:done:' + id,
   time: (id) => 'cbn:time:' + id,
-  custom: 'cbn:custom', sound: 'cbn:sound', seen: 'cbn:howto',
+  ord: (id) => 'cbn:ord:' + id,
+  custom: 'cbn:custom', sound: 'cbn:sound', seen: 'cbn:howto2', items: 'cbn:items', daily: 'cbn:daily', brush: 'cbn:brush',
 };
 
 // ---------------- 색 도우미 ----------------
@@ -97,20 +98,29 @@ function rasterize(pic) {
 // ---------------- 그림 목록 ----------------
 const compiled = new Map();
 function customList() { try { return JSON.parse(store.get(KEY.custom) || '[]'); } catch (e) { return []; } }
+let mixed = null;
+function mixedList() {
+  if (mixed) return mixed;
+  const pre = window.CBN_PRESETS || [];
+  const groups = [pre.filter((p) => p.cat === '명화'), pre.filter((p) => p.cat !== '명화'), window.CBN_PICTURES.slice()];
+  mixed = [];
+  for (let k = 0; groups.some((g) => k < g.length); k++) for (const g of groups) if (k < g.length) mixed.push(g[k]);
+  return mixed;
+}
 function allPics() {
-  return [...customList().map((c) => ({ ...c, custom: true, cat: '내 사진' })), ...window.CBN_PICTURES];
+  return [...customList().map((c) => ({ ...c, custom: true, cat: '내 사진' })), ...mixedList()];
 }
 function compile(pic) {
   if (compiled.has(pic.id)) return compiled.get(pic.id);
   let out;
-  if (pic.custom) {
+  if (pic.data) {
     const data = new Uint8Array(pic.w * pic.h);
     for (let i = 0; i < data.length; i++) data[i] = pic.data.charCodeAt(i) - 48;
     out = { w: pic.w, h: pic.h, palette: pic.palette.slice(), data };
   } else out = rasterize(pic);
   out.rgb = out.palette.map(hexToRgb);
-  out.gray = out.rgb.map((c) => { const v = Math.round(234 + lum(c) / 255 * 19); return `rgb(${v},${v},${v})`; });
-  out.thumbGray = out.rgb.map((c) => { const v = Math.round(205 + lum(c) / 255 * 45); return `rgb(${v},${v},${v})`; });
+  out.gray = out.rgb.map((c) => { const v = Math.round(222 + lum(c) / 255 * 31); return `rgb(${v},${v},${v})`; });
+  out.thumbRgb = out.rgb.map((c) => { const v = Math.round(150 + lum(c) / 255 * 100); return [v, v, v]; });
   out.light = out.rgb.map((c) => `rgb(${c.map((v) => Math.round(v * 0.5 + 255 * 0.5)).join(',')})`);
   out.ink = out.rgb.map((c) => (lum(c) > 160 ? '#2b3440' : '#ffffff'));
   compiled.set(pic.id, out);
@@ -143,8 +153,8 @@ const sfx = {
   win() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.18, 'triangle', 0.09, i * 0.12)); },
   click() { tone(900, 0.04, 'sine', 0.05); },
 };
-function syncSound() { $('#btnSound').textContent = soundOn ? '🔊' : '🔇'; }
-$('#btnSound').onclick = () => { soundOn = !soundOn; store.set(KEY.sound, soundOn ? '1' : '0'); syncSound(); sfx.click(); };
+function syncSound() { $('#btnSound').textContent = $('#btnSound2').textContent = soundOn ? '🔊' : '🔇'; }
+$('#btnSound').onclick = $('#btnSound2').onclick = () => { soundOn = !soundOn; store.set(KEY.sound, soundOn ? '1' : '0'); syncSound(); sfx.click(); };
 syncSound();
 
 // ---------------- 모달 ----------------
@@ -164,32 +174,62 @@ function toast(msg, ms = 1800) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
 }
 
+// ---------------- 아이템 ----------------
+const ITEM_START = { fill: 10, bomb: 10, wand: 3 };
+const ITEM_REWARD = { fill: 3, bomb: 3, wand: 1 };
+const ITEM_DAILY = { fill: 2, bomb: 2, wand: 1 };
+const ITEM_NAME = { fill: '🪣 채우기', bomb: '💣 폭탄', wand: '🪄 마법봉' };
+let items = (() => { try { return { ...ITEM_START, ...JSON.parse(store.get(KEY.items) || 'null') }; } catch (e) { return { ...ITEM_START }; } })();
+const saveItems = () => store.set(KEY.items, JSON.stringify(items));
+function giveItems(gift) { for (const k in gift) items[k] += gift[k]; saveItems(); syncItems(); }
+const giftText = (gift) => Object.keys(gift).map((k) => `${ITEM_NAME[k]} +${gift[k]}`).join('  ');
+function syncItems() {
+  document.querySelectorAll('[data-cnt]').forEach((b) => {
+    const k = b.dataset.cnt; b.textContent = items[k];
+    b.parentElement.classList.toggle('empty', items[k] <= 0);
+  });
+}
+(function dailyGift() {
+  const today = new Date().toISOString().slice(0, 10), last = store.get(KEY.daily);
+  if (!last) { store.set(KEY.daily, today); saveItems(); return; }
+  if (last !== today) {
+    store.set(KEY.daily, today); giveItems(ITEM_DAILY);
+    setTimeout(() => galleryToast(`🎁 오늘의 선물! ${giftText(ITEM_DAILY)}`), 600);
+  }
+})();
+function galleryToast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast show'; t.style.position = 'fixed'; t.style.top = '16px'; t.style.zIndex = 40; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 3200);
+}
+
 // ---------------- 갤러리 ----------------
-const CATS = ['전체', '동물', '음식', '풍경', '기타', '내 사진', '완성'];
+const CATS = ['전체', '명화', '풍경사진', '일러스트', '진행중', '완성', '내 사진'];
 let curCat = '전체';
 function renderChips() {
   const box = $('#chips'); box.innerHTML = '';
   for (const c of CATS) {
     const b = document.createElement('button');
     b.className = 'chip' + (c === curCat ? ' on' : ''); b.textContent = c;
-    b.onclick = () => { curCat = c; renderChips(); renderGallery(); };
+    b.onclick = () => { curCat = c; renderChips(); renderGallery(); $('#cards').scrollTop = 0; };
     box.appendChild(b);
   }
 }
 function diffOf(c) {
   const n = Math.max(c.w, c.h);
-  return n <= 24 ? ['쉬움', 'easy'] : n <= 32 ? ['보통', 'mid'] : ['어려움', 'hard'];
+  return n <= 24 ? ['쉬움', 'easy'] : n <= 32 ? ['보통', 'mid'] : n <= 48 ? ['어려움', 'hard'] : ['도전', 'chal'];
 }
 function drawThumb(canvas, c, painted, full) {
-  const cell = Math.max(2, Math.ceil(180 / Math.max(c.w, c.h)));
-  canvas.width = c.w * cell; canvas.height = c.h * cell;
-  const x = canvas.getContext('2d');
-  for (let y = 0; y < c.h; y++) for (let xx = 0; xx < c.w; xx++) {
-    const i = y * c.w + xx, t = c.data[i];
-    x.fillStyle = full || painted[i] === t + 1 ? c.palette[t] : c.thumbGray[t];
-    x.fillRect(xx * cell, y * cell, cell, cell);
+  canvas.width = c.w; canvas.height = c.h;
+  const x = canvas.getContext('2d'), img = x.createImageData(c.w, c.h), d = img.data;
+  for (let i = 0; i < c.data.length; i++) {
+    const t = c.data[i], ok = full || painted[i] === t + 1;
+    const rgb = ok ? c.rgb[t] : c.thumbRgb[t];
+    d[i * 4] = rgb[0]; d[i * 4 + 1] = rgb[1]; d[i * 4 + 2] = rgb[2]; d[i * 4 + 3] = 255;
   }
+  x.putImageData(img, 0, 0);
 }
+function picGroup(pic) { return pic.custom ? '내 사진' : pic.data ? pic.cat : '일러스트'; }
 function renderGallery() {
   const wrap = $('#cards'); wrap.innerHTML = '';
   if (curCat === '전체' || curCat === '내 사진') {
@@ -201,18 +241,21 @@ function renderGallery() {
   }
   for (const pic of allPics()) {
     const done = store.get(KEY.done(pic.id)) === '1';
-    if (curCat === '완성') { if (!done) continue; } else if (curCat !== '전체' && pic.cat !== curCat) continue;
     const c = compile(pic), n = c.w * c.h, painted = loadPainted(pic.id, n);
     let ok = 0; for (let i = 0; i < n; i++) if (painted[i] === c.data[i] + 1) ok++;
     const pct = done ? 100 : Math.floor(ok / n * 100);
+    if (curCat === '완성') { if (!done) continue; }
+    else if (curCat === '진행중') { if (done || ok === 0) continue; }
+    else if (curCat !== '전체' && picGroup(pic) !== curCat) continue;
     const card = document.createElement('button'); card.className = 'card';
     const cv = document.createElement('canvas'); cv.className = 'thumb';
     drawThumb(cv, c, painted, done);
     card.appendChild(cv);
     const [dl, dc] = pic.custom ? [`${c.w}×${c.h}`, 'mine'] : diffOf(c);
     const meta = document.createElement('div'); meta.className = 'meta';
-    meta.innerHTML = `<b></b><div class="meta-row"><span class="badge ${dc}">${dl}</span><span>${c.palette.length}색 · ${pct}%</span></div><div class="bar"><i style="width:${pct}%"></i></div>`;
+    meta.innerHTML = `<b></b><span class="credit"></span><div class="meta-row"><span class="badge ${dc}">${dl}</span><span>${c.palette.length}색 · ${pct}%</span></div><div class="bar"><i style="width:${pct}%"></i></div>`;
     meta.querySelector('b').textContent = pic.title;
+    meta.querySelector('.credit').textContent = pic.credit || (pic.custom ? '내가 만든 그림' : `일러스트 · ${pic.cat}`);
     card.appendChild(meta);
     if (done) { const d = document.createElement('span'); d.className = 'done-mark'; d.textContent = '🏅'; card.appendChild(d); }
     if (pic.custom) {
@@ -221,7 +264,7 @@ function renderGallery() {
         e.stopPropagation();
         if (!confirm(`'${pic.title}' 그림을 지울까요?`)) return;
         store.set(KEY.custom, JSON.stringify(customList().filter((p) => p.id !== pic.id)));
-        [KEY.prog, KEY.done, KEY.time].forEach((k) => store.del(k(pic.id)));
+        [KEY.prog, KEY.done, KEY.time, KEY.ord].forEach((k) => store.del(k(pic.id)));
         compiled.delete(pic.id); renderGallery();
       };
       card.appendChild(del);
@@ -229,8 +272,9 @@ function renderGallery() {
     card.onclick = () => { sfx.click(); openPic(pic.id); };
     wrap.appendChild(card);
   }
-  if (curCat === '완성' && !wrap.children.length) {
-    wrap.innerHTML = '<p style="grid-column:1/-1;text-align:center;color:#8a94a0;font-size:17px;margin-top:40px">아직 완성한 그림이 없어요. 하나 골라서 칠해볼까요? 🖍</p>';
+  if (!wrap.children.length || (wrap.children.length === 1 && curCat === '내 사진' && false)) {
+    const msg = curCat === '완성' ? '아직 완성한 그림이 없어요. 하나 골라서 칠해볼까요? 🖍' : '칠하고 있는 그림이 없어요. 마음에 드는 그림을 골라 보세요! 🎨';
+    wrap.innerHTML = `<p style="grid-column:1/-1;text-align:center;color:#8a94a0;font-size:17px;margin-top:40px">${msg}</p>`;
   }
 }
 
@@ -240,8 +284,11 @@ function showScreen(id) {
 
 // ---------------- 색칠 상태 ----------------
 let P = null;
-let fillMode = false, panMode = false;
-let saveTimer = 0;
+let tool = 'brush', brushSize = +(store.get(KEY.brush) || 1);
+let saveTimer = 0, stroke = null, history = [], peek = false;
+
+const encOrder = (o) => { let s = ''; for (const i of o) s += String.fromCharCode(48 + (i >> 6), 48 + (i & 63)); return s; };
+function decOrder(s) { const o = []; if (s) for (let k = 0; k + 1 < s.length; k += 2) o.push(((s.charCodeAt(k) - 48) << 6) | (s.charCodeAt(k + 1) - 48)); return o; }
 
 function openPic(id) {
   const pic = allPics().find((p) => p.id === id);
@@ -250,22 +297,33 @@ function openPic(id) {
   const counts = new Array(c.palette.length).fill(0), left = counts.slice();
   let ok = 0;
   for (let i = 0; i < n; i++) { const t = c.data[i]; counts[t]++; if (painted[i] === t + 1) ok++; else left[t]++; }
-  P = { id, pic, c, w: c.w, h: c.h, data: c.data, painted, counts, left, ok, n, sel: 0, startTs: Date.now(), finished: ok === n };
+  P = {
+    id, pic, c, w: c.w, h: c.h, data: c.data, painted, counts, left, ok, n, sel: 0, startTs: Date.now(),
+    finished: ok === n, order: decOrder(store.get(KEY.ord(id))).filter((i) => i < n), doneFlags: left.map((v) => v === 0),
+  };
+  history = []; stroke = null; peek = false;
   const first = left.findIndex((v) => v > 0);
   P.sel = first < 0 ? 0 : first;
-  setTool(null);
+  setTool('brush', true);
   $('#pTitle').textContent = pic.title;
   showScreen('play');
-  buildPalette();
+  buildPalette(); syncItems();
   resize(); fitView(); updateProgress();
   if (P.finished) setTimeout(() => showComplete(false), 250);
-  else if (P.ok === 0) toast('아래에서 색을 고르고 같은 번호 칸을 칠해요 🖌', 2600);
+  else if (P.ok === 0) toast('번호를 고르고 🖌️브러시로 쓱쓱 문질러요', 2600);
 }
 
 function saveNow() {
   if (!P) return;
   clearTimeout(saveTimer);
-  if (!store.set(KEY.prog(P.id), encode(P.painted))) toast('저장 공간이 부족해요 😢');
+  if (P.order.length > P.n * 2) {
+    const seen = new Set(), keep = [];
+    for (let k = P.order.length - 1; k >= 0; k--) { const i = P.order[k]; if (!seen.has(i) && P.painted[i] === P.data[i] + 1) { seen.add(i); keep.push(i); } }
+    P.order = keep.reverse();
+  }
+  const ok1 = store.set(KEY.prog(P.id), encode(P.painted));
+  store.set(KEY.ord(P.id), encOrder(P.order));
+  if (!ok1) toast('저장 공간이 부족해요 😢');
 }
 const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); };
 function addTime() {
@@ -276,7 +334,7 @@ function addTime() {
 }
 function leave() {
   if (P) { saveNow(); addTime(); }
-  P = null; showScreen('gallery'); renderGallery();
+  P = null; $('#sizes').classList.remove('show'); showScreen('gallery'); renderGallery();
 }
 $('#btnBack').onclick = () => { sfx.click(); leave(); };
 window.addEventListener('pagehide', () => { if (P) { saveNow(); addTime(); } });
@@ -307,90 +365,199 @@ function selectColor(k, user) {
   [...$('#palette').children].forEach((b, i) => b.classList.toggle('sel', i === k));
   const el = $('#palette').children[k];
   if (el) el.scrollIntoView({ behavior: user ? 'smooth' : 'auto', inline: 'center', block: 'nearest' });
-  if (user) { sfx.click(); if (P.left[k] === 0) toast(`${k + 1}번 색은 다 칠했어요 ✓`); }
+  if (user) {
+    sfx.click();
+    if (P.left[k] === 0) toast(`${k + 1}번 색은 다 칠했어요 ✓`);
+    if (tool === 'pan') setTool('brush', true);
+  }
   dirty();
 }
 function updateProgress() {
-  const pct = Math.floor(P.ok / P.n * 100);
-  $('#pPct').textContent = pct + '%';
+  $('#pPct').textContent = Math.floor(P.ok / P.n * 100) + '%';
   $('#pBar').style.width = (P.ok / P.n * 100) + '%';
 }
 
-function setTool(t) {
-  fillMode = t === 'fill' ? !fillMode : false;
-  panMode = t === 'pan' ? !panMode : false;
-  $('#tFill').classList.toggle('on', fillMode);
-  $('#tPan').classList.toggle('on', panMode);
+// ---------------- 도구 ----------------
+const SIZE_R = [0, 1, 2, 3];
+function syncSizes() {
+  $('#brushSize').textContent = SIZE_R[brushSize] * 2 + 1;
+  document.querySelectorAll('#sizes button').forEach((b) => b.classList.toggle('on', +b.dataset.size === brushSize));
 }
-$('#tFill').onclick = () => { setTool('fill'); sfx.click(); if (fillMode) toast('🪣 이어진 같은 번호 칸을 한 번에 칠해요'); };
-$('#tPan').onclick = () => { setTool('pan'); sfx.click(); if (panMode) toast('✋ 한 손가락으로 그림을 움직여요'); };
+function setTool(t, silent) {
+  if (t === 'brush' && tool === 'brush' && !silent) { $('#sizes').classList.toggle('show'); return; }
+  if (['fill', 'bomb'].includes(t) && items[t] <= 0) { toast(`${ITEM_NAME[t]}이(가) 없어요. 그림을 완성하면 받아요!`); return; }
+  tool = t;
+  if (t !== 'brush') $('#sizes').classList.remove('show');
+  document.querySelectorAll('.tool[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === tool));
+  if (silent) return;
+  sfx.click();
+  const tips = { brush: '🖌️ 고른 번호 칸만 문질러 칠해요 (한 번 더 누르면 굵기)', pan: '✋ 한 손가락으로 그림을 움직여요', fill: '🪣 칸을 누르면 이어진 같은 번호를 한 번에 칠해요', bomb: '💣 터뜨릴 곳을 눌러요! 주변 칸이 모두 칠해져요' };
+  toast(tips[t]);
+}
+document.querySelectorAll('.tool[data-tool]').forEach((b) => {
+  b.onclick = () => (b.dataset.tool === 'wand' ? useWand() : setTool(b.dataset.tool));
+});
+document.querySelectorAll('#sizes button').forEach((b) => {
+  b.onclick = () => { brushSize = +b.dataset.size; store.set(KEY.brush, String(brushSize)); syncSizes(); sfx.click(); setTimeout(() => $('#sizes').classList.remove('show'), 250); };
+});
+syncSizes();
+document.querySelector('[data-act="hint"]').onclick = hint;
+document.querySelector('[data-act="undo"]').onclick = undo;
+document.querySelector('[data-act="peek"]').onclick = () => {
+  if (!P) return;
+  peek = !peek; dirty(); sfx.click();
+  document.querySelector('[data-act="peek"]').classList.toggle('on', peek);
+  if (peek) { toast('👁️ 완성 그림이에요! 다시 누르면 돌아가요'); }
+};
 $('#tReset').onclick = () => {
   if (!P || !confirm('이 그림을 처음부터 다시 칠할까요?')) return;
   resetPic();
 };
 function resetPic() {
-  P.painted.fill(0); P.ok = 0; P.finished = false;
-  P.left = P.counts.slice();
+  P.painted.fill(0); P.ok = 0; P.finished = false; P.order = []; history = [];
+  P.left = P.counts.slice(); P.doneFlags = P.left.map((v) => v === 0);
   store.del(KEY.done(P.id)); store.del(KEY.time(P.id)); P.startTs = Date.now();
   saveNow(); P.c.palette.forEach((_, k) => updateSwatch(k));
   selectColor(0, false); updateProgress(); fitView();
 }
 
-// 칸 하나 칠하기. tap=true 이면 틀린 색도 칠해짐(흐리게 표시)
-function paintCell(i, tap) {
+// ---------------- 칠하기 핵심 ----------------
+function setCell(i, v) {
   const t = P.data[i], p = P.painted[i];
-  if (p === t + 1) return false;
-  if (t === P.sel) {
-    P.painted[i] = t + 1; P.left[t]--; P.ok++;
-    sfx.pop(); dirty(); saveSoon();
-    if (P.left[t] === 0) onColorDone(t); else updateSwatch(t);
-    updateProgress();
-    return true;
+  if (p === v) return false;
+  if (p === t + 1) { P.ok--; P.left[t]++; }
+  if (v === t + 1) { P.ok++; P.left[t]--; P.order.push(i); }
+  P.painted[i] = v;
+  if (stroke) stroke.push(i, p);
+  return true;
+}
+function beginStroke() { stroke = []; }
+function endStroke() {
+  if (stroke && stroke.length) { history.push(stroke); if (history.length > 60) history.shift(); }
+  stroke = null;
+}
+function commit() {
+  dirty(); saveSoon(); updateProgress();
+  const newly = [];
+  P.left.forEach((v, k) => {
+    const z = v === 0;
+    if (z !== P.doneFlags[k]) { P.doneFlags[k] = z; if (z) newly.push(k); }
+    updateSwatch(k);
+  });
+  if (P.ok === P.n && !P.finished) { endStroke(); complete(); return; }
+  if (newly.length) {
+    sfx.colorDone();
+    toast(newly.length === 1 ? `${newly[0] + 1}번 색 완성! 🎉` : `${newly.length}가지 색 완성! 🎉`);
+    if (P.left[P.sel] === 0) {
+      for (let d = 1; d <= P.left.length; d++) { const k = (P.sel + d) % P.left.length; if (P.left[k] > 0) { selectColor(k, false); break; } }
+    }
   }
-  if (tap && p !== P.sel + 1) {
-    P.painted[i] = P.sel + 1; sfx.wrong(); dirty(); saveSoon();
-    if (navigator.vibrate) try { navigator.vibrate(25); } catch (e) { /* ignore */ }
+}
+// 브러시: 고른 번호 칸만 칠함. tap + 1칸 브러시일 때만 틀린 칸 표시
+function brushAt(cx, cy, tap) {
+  const r = SIZE_R[brushSize], sel = P.sel;
+  let n = 0;
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    if (dx * dx + dy * dy > r * r + r) continue;
+    const x = cx + dx, y = cy + dy;
+    if (x < 0 || y < 0 || x >= P.w || y >= P.h) continue;
+    const i = y * P.w + x;
+    if (P.data[i] === sel) { if (setCell(i, sel + 1)) n++; }
+  }
+  if (n) { sfx.pop(); return true; }
+  if (tap && r === 0 && cx >= 0 && cy >= 0 && cx < P.w && cy < P.h) {
+    const i = cy * P.w + cx, t = P.data[i];
+    if (P.painted[i] !== t + 1 && P.painted[i] !== sel + 1) {
+      setCell(i, sel + 1); sfx.wrong();
+      if (navigator.vibrate) try { navigator.vibrate(25); } catch (e) { /* ignore */ }
+      return true;
+    }
   }
   return false;
 }
-function floodFill(i0) {
+function useFill(i0) {
   const t = P.data[i0];
-  if (t !== P.sel) { paintCell(i0, true); return; }
+  if (t !== P.sel) { toast(`${P.sel + 1}번 칸을 눌러야 채워져요`); return; }
   const seen = new Uint8Array(P.n), stack = [i0]; seen[i0] = 1;
   let changed = 0;
-  quiet = true;
+  beginStroke();
   while (stack.length) {
     const i = stack.pop();
-    if (paintCell(i, false)) changed++;
+    if (setCell(i, t + 1)) changed++;
     const x = i % P.w, y = (i / P.w) | 0;
     const nb = [];
     if (x > 0) nb.push(i - 1); if (x < P.w - 1) nb.push(i + 1);
     if (y > 0) nb.push(i - P.w); if (y < P.h - 1) nb.push(i + P.w);
     for (const j of nb) if (!seen[j] && P.data[j] === t) { seen[j] = 1; stack.push(j); }
   }
-  quiet = false;
-  if (changed && !P.finished) tone(520, 0.2, 'triangle', 0.09);
+  endStroke();
+  if (!changed) { toast('여기는 이미 다 칠해졌어요'); return; }
+  items.fill--; saveItems(); syncItems();
+  tone(520, 0.2, 'triangle', 0.09);
+  effect = { kind: 'ring', i: i0, t0: performance.now(), r: 3, col: '76,195,138' };
+  commit();
+  if (items.fill <= 0) setTool('brush', true);
 }
-function onColorDone(t) {
-  updateSwatch(t);
-  if (P.ok === P.n) { complete(); return; }
-  sfx.colorDone();
-  toast(`${t + 1}번 색 완성! 🎉`);
-  let next = -1;
-  for (let d = 1; d <= P.left.length; d++) { const k = (t + d) % P.left.length; if (P.left[k] > 0) { next = k; break; } }
-  if (next >= 0) selectColor(next, false);
+function useBomb(i0) {
+  const cx = i0 % P.w, cy = (i0 / P.w) | 0, R = 4;
+  let changed = 0;
+  beginStroke();
+  for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+    if (dx * dx + dy * dy > R * R + 1) continue;
+    const x = cx + dx, y = cy + dy;
+    if (x < 0 || y < 0 || x >= P.w || y >= P.h) continue;
+    const i = y * P.w + x;
+    if (setCell(i, P.data[i] + 1)) changed++;
+  }
+  endStroke();
+  if (!changed) { toast('여기는 이미 다 칠해졌어요'); return; }
+  items.bomb--; saveItems(); syncItems();
+  tone(90, 0.35, 'sawtooth', 0.12); tone(60, 0.4, 'square', 0.06, 0.03);
+  if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) { /* ignore */ }
+  effect = { kind: 'boom', i: i0, t0: performance.now(), r: R + 0.5 };
+  commit();
+  if (items.bomb <= 0) setTool('brush', true);
+}
+function useWand() {
+  if (!P || P.finished) return;
+  if (items.wand <= 0) { toast('🪄 마법봉이 없어요. 그림을 완성하면 받아요!'); return; }
+  if (P.left[P.sel] === 0) { toast(`${P.sel + 1}번 색은 이미 다 칠했어요`); return; }
+  const k = P.sel;
+  beginStroke();
+  for (let i = 0; i < P.n; i++) if (P.data[i] === k) setCell(i, k + 1);
+  endStroke();
+  items.wand--; saveItems(); syncItems();
+  [880, 1175, 1568].forEach((f, j) => tone(f, 0.15, 'sine', 0.08, j * 0.06));
+  effect = { kind: 'sparkle', k, t0: performance.now() };
+  toast(`🪄 ${k + 1}번 색을 한 번에 칠했어요!`);
+  commit();
+}
+function undo() {
+  if (!P || P.finished) return;
+  const s = history.pop();
+  if (!s) { toast('되돌릴 것이 없어요'); return; }
+  for (let k = s.length - 2; k >= 0; k -= 2) {
+    const i = s[k], prev = s[k + 1], t = P.data[i], cur = P.painted[i];
+    if (cur === t + 1) { P.ok--; P.left[t]++; }
+    if (prev === t + 1) { P.ok++; P.left[t]--; }
+    P.painted[i] = prev;
+  }
+  sfx.click(); commit();
 }
 function complete() {
-  P.finished = true; saveNow(); addTime();
+  P.finished = true; peek = false; saveNow(); addTime();
+  const first = store.get(KEY.done(P.id)) !== '1';
   store.set(KEY.done(P.id), '1');
+  if (first) giveItems(ITEM_REWARD);
+  P.reward = first;
   sfx.win();
-  setTimeout(() => showComplete(true), 350);
+  setTimeout(() => showComplete(true), 450);
 }
 
 // ---------------- 캔버스 ----------------
 const cv = $('#board'), ctx = cv.getContext('2d');
 const view = { s: 10, ox: 0, oy: 0, min: 2, max: 80 };
-let cw = 0, ch = 0, dpr = 1, needDraw = false, flash = null;
+let cw = 0, ch = 0, dpr = 1, needDraw = false, flash = null, effect = null, cursor = null;
 const dirty = () => { if (!needDraw) { needDraw = true; requestAnimationFrame(draw); } };
 
 function resize() {
@@ -451,29 +618,28 @@ function draw() {
   ctx.fillStyle = '#fff'; ctx.fillRect(ox, oy, w * s, h * s);
   ctx.restore();
   if (x1 < x0 || y1 < y0) return;
-  const showNum = s >= 13 && !P.finished, hl = '#c2cbd4';
-  // 1) 칠하지 않은 칸
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    const i = y * w + x, t = data[i], p = painted[i];
-    if (p === t + 1) continue;
-    ctx.fillStyle = p ? c.light[p - 1] : t === sel ? hl : c.gray[t];
-    ctx.fillRect(ox + x * s, oy + y * s, s + 0.5, s + 0.5);
+  const full = P.finished || peek;
+  const showNum = s >= 13 && !full, hl = '#c2cbd4';
+  if (!full) {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * w + x, t = data[i], p = painted[i];
+      if (p === t + 1) continue;
+      ctx.fillStyle = p ? c.light[p - 1] : t === sel ? hl : c.gray[t];
+      ctx.fillRect(ox + x * s, oy + y * s, s + 0.5, s + 0.5);
+    }
+    if (s >= 9) {
+      ctx.beginPath();
+      for (let x = x0; x <= x1 + 1; x++) { const X = Math.round(ox + x * s) + 0.5; ctx.moveTo(X, oy + y0 * s); ctx.lineTo(X, oy + (y1 + 1) * s); }
+      for (let y = y0; y <= y1 + 1; y++) { const Y = Math.round(oy + y * s) + 0.5; ctx.moveTo(ox + x0 * s, Y); ctx.lineTo(ox + (x1 + 1) * s, Y); }
+      ctx.strokeStyle = 'rgba(60,72,88,.16)'; ctx.lineWidth = 1; ctx.stroke();
+    }
   }
-  // 2) 격자선
-  if (s >= 9 && !P.finished) {
-    ctx.beginPath();
-    for (let x = x0; x <= x1 + 1; x++) { const X = Math.round(ox + x * s) + 0.5; ctx.moveTo(X, oy + y0 * s); ctx.lineTo(X, oy + (y1 + 1) * s); }
-    for (let y = y0; y <= y1 + 1; y++) { const Y = Math.round(oy + y * s) + 0.5; ctx.moveTo(ox + x0 * s, Y); ctx.lineTo(ox + (x1 + 1) * s, Y); }
-    ctx.strokeStyle = 'rgba(60,72,88,.16)'; ctx.lineWidth = 1; ctx.stroke();
-  }
-  // 3) 맞게 칠한 칸
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * w + x, t = data[i];
-    if (painted[i] !== t + 1) continue;
+    if (!full && painted[i] !== t + 1) continue;
     ctx.fillStyle = c.palette[t];
     ctx.fillRect(ox + x * s - 0.25, oy + y * s - 0.25, s + 0.75, s + 0.75);
   }
-  // 4) 번호
   if (showNum) {
     const fs = Math.min(26, Math.floor(s * 0.5));
     ctx.font = `600 ${fs}px system-ui, -apple-system, 'Malgun Gothic', sans-serif`;
@@ -485,21 +651,44 @@ function draw() {
       ctx.fillText(String(t + 1), ox + (x + 0.5) * s, oy + (y + 0.54) * s);
     }
   }
-  // 5) 찾기 표시
+  const now = performance.now();
   if (flash) {
-    const k = (performance.now() - flash.t0) / 1600;
+    const k = (now - flash.t0) / 1600;
     if (k >= 1) flash = null;
     else {
-      const x = flash.i % w, y = (flash.i / w) | 0, r = s * (0.9 + 0.5 * Math.abs(Math.sin(k * Math.PI * 3)));
+      const x = flash.i % w, y = (flash.i / w) | 0, r = Math.max(s, 10) * (0.9 + 0.5 * Math.abs(Math.sin(Math.max(0, k) * Math.PI * 3)));
       ctx.beginPath(); ctx.arc(ox + (x + 0.5) * s, oy + (y + 0.5) * s, r, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(224,57,43,${1 - k * 0.6})`; ctx.lineWidth = 3.5; ctx.stroke();
+      ctx.strokeStyle = `rgba(224,57,43,${1 - Math.max(0, k) * 0.6})`; ctx.lineWidth = 3.5; ctx.stroke();
       dirty();
     }
+  }
+  if (effect) {
+    const k = (now - effect.t0) / 650;
+    if (k >= 1) effect = null;
+    else {
+      if (effect.kind === 'sparkle') {
+        ctx.fillStyle = `rgba(255,255,255,${0.7 * (1 - k)})`;
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (data[y * w + x] === effect.k) ctx.fillRect(ox + x * s, oy + y * s, s, s);
+      } else {
+        const x = effect.i % w, y = (effect.i / w) | 0, R = effect.r * s * (0.4 + k * 0.9);
+        const col = effect.kind === 'boom' ? '255,140,40' : effect.col;
+        ctx.beginPath(); ctx.arc(ox + (x + 0.5) * s, oy + (y + 0.5) * s, R, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${col},${1 - k})`; ctx.lineWidth = 6 * (1 - k) + 1; ctx.stroke();
+        if (effect.kind === 'boom') { ctx.fillStyle = `rgba(255,220,120,${0.45 * (1 - k)})`; ctx.fill(); }
+      }
+      dirty();
+    }
+  }
+  if (cursor && tool === 'brush' && !full) {
+    const r = (SIZE_R[brushSize] + 0.5) * s;
+    ctx.beginPath(); ctx.arc(cursor.x, cursor.y, Math.max(r, 6), 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,106,69,.85)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,106,69,.10)'; ctx.fill();
   }
 }
 
 // ---------------- 찾기 ----------------
-$('#tHint').onclick = () => {
+function hint() {
   if (!P || P.finished) return;
   if (P.left[P.sel] === 0) {
     const k = P.left.findIndex((v) => v > 0);
@@ -518,35 +707,47 @@ $('#tHint').onclick = () => {
   animateTo(target, (best % P.w) + 0.5, ((best / P.w) | 0) + 0.5);
   flash = { i: best, t0: performance.now() + 300 }; dirty();
   toast(`${P.sel + 1}번 칸이 ${P.left[P.sel]}개 남았어요`);
-};
+}
 
 // ---------------- 입력 ----------------
 const ptrs = new Map();
 let gest = null, spaceDown = false;
 const local = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+function cellXY(pt) { return [Math.floor((pt.x - view.ox) / view.s), Math.floor((pt.y - view.oy) / view.s)]; }
 function cellAt(pt) {
-  const x = Math.floor((pt.x - view.ox) / view.s), y = Math.floor((pt.y - view.oy) / view.s);
+  const [x, y] = cellXY(pt);
   if (x < 0 || y < 0 || x >= P.w || y >= P.h) return -1;
   return y * P.w + x;
 }
 function beginPaint(pt) {
-  if (P.finished) { gest = { type: 'none' }; return; }
-  const i = cellAt(pt);
-  if (fillMode) { if (i >= 0) floodFill(i); gest = { type: 'none' }; return; }
-  if (i >= 0) paintCell(i, true);
+  if (P.finished || peek) { gest = { type: 'none' }; if (peek) toast('👁️ 미리보기 중이에요. 다시 누르면 칠할 수 있어요'); return; }
+  $('#sizes').classList.remove('show');
+  if (tool === 'fill' || tool === 'bomb') {
+    const i = cellAt(pt);
+    if (i >= 0) (tool === 'fill' ? useFill : useBomb)(i);
+    gest = { type: 'none' }; return;
+  }
+  beginStroke();
+  const [x, y] = cellXY(pt);
+  if (brushAt(x, y, true)) commit();
   gest = { type: 'paint', last: pt };
 }
 function paintTo(pt) {
   const a = gest.last, dx = pt.x - a.x, dy = pt.y - a.y;
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (view.s * 0.4)));
-  for (let k = 1; k <= steps && P; k++) {
-    const i = cellAt({ x: a.x + dx * k / steps, y: a.y + dy * k / steps });
-    if (i >= 0) paintCell(i, false);
+  let any = false, lastCell = '';
+  for (let k = 1; k <= steps; k++) {
+    const [x, y] = cellXY({ x: a.x + dx * k / steps, y: a.y + dy * k / steps });
+    const key = x + ',' + y; if (key === lastCell) continue; lastCell = key;
+    if (brushAt(x, y, false)) any = true;
   }
-  if (gest) gest.last = pt;
+  gest.last = pt;
+  if (any) commit();
 }
+function finishGesture() { if (gest && gest.type === 'paint') endStroke(); }
 function startPinch() {
   if (gest && gest.timer) clearTimeout(gest.timer);
+  finishGesture();
   const [a, b] = [...ptrs.values()];
   gest = { type: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, s: view.s, ox: view.ox, oy: view.oy };
 }
@@ -555,18 +756,20 @@ cv.addEventListener('pointerdown', (e) => {
   cancelAnimationFrame(anim);
   try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
   const pt = local(e); ptrs.set(e.pointerId, pt);
-  if (ptrs.size === 2) { startPinch(); return; }
+  if (ptrs.size === 2) { cursor = null; startPinch(); return; }
   if (ptrs.size > 2) return;
-  if ((e.pointerType === 'mouse' && e.button !== 0) || panMode || spaceDown) { gest = { type: 'pan', last: pt }; return; }
-  if (e.pointerType === 'mouse') { beginPaint(pt); return; }
-  // 터치: 두 번째 손가락이 올 수 있으니 잠깐 기다림
+  if ((e.pointerType === 'mouse' && e.button !== 0) || tool === 'pan' || spaceDown) { gest = { type: 'pan', last: pt }; return; }
+  if (e.pointerType === 'mouse') { cursor = pt; beginPaint(pt); return; }
   gest = { type: 'pending', start: pt, last: pt, timer: setTimeout(() => {
-    if (gest && gest.type === 'pending') { const cur = gest.last; beginPaint(gest.start); if (gest && gest.type === 'paint') paintTo(cur); }
+    if (gest && gest.type === 'pending') { const cur = gest.last; cursor = cur; beginPaint(gest.start); if (gest && gest.type === 'paint') paintTo(cur); }
   }, 90) };
 });
 cv.addEventListener('pointermove', (e) => {
-  if (!P || !ptrs.has(e.pointerId)) return;
-  const pt = local(e); ptrs.set(e.pointerId, pt);
+  if (!P) return;
+  const pt = local(e);
+  if (e.pointerType === 'mouse' && !ptrs.size) { cursor = pt; dirty(); return; }
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, pt);
   if (!gest) return;
   if (gest.type === 'pinch' && ptrs.size >= 2) {
     const [a, b] = [...ptrs.values()];
@@ -577,24 +780,26 @@ cv.addEventListener('pointermove', (e) => {
   } else if (gest.type === 'pan') {
     view.ox += pt.x - gest.last.x; view.oy += pt.y - gest.last.y; gest.last = pt; clampView(); dirty();
   } else if (gest.type === 'paint') {
-    paintTo(pt);
+    cursor = pt; paintTo(pt); dirty();
   } else if (gest.type === 'pending') {
     gest.last = pt;
     if (Math.hypot(pt.x - gest.start.x, pt.y - gest.start.y) > 14) {
-      clearTimeout(gest.timer); beginPaint(gest.start); if (gest && gest.type === 'paint') paintTo(pt);
+      clearTimeout(gest.timer); cursor = pt; beginPaint(gest.start); if (gest && gest.type === 'paint') paintTo(pt);
     }
   }
 });
 function endPointer(e) {
   if (!ptrs.has(e.pointerId)) return;
   ptrs.delete(e.pointerId);
+  if (e.pointerType !== 'mouse') { cursor = null; dirty(); }
   if (!gest) return;
-  if (gest.type === 'pending') { clearTimeout(gest.timer); if (P && e.type === 'pointerup') beginPaint(gest.start); }
-  if (ptrs.size === 0) gest = null;
+  if (gest.type === 'pending') { clearTimeout(gest.timer); if (P && e.type === 'pointerup') { beginPaint(gest.start); } }
+  if (ptrs.size === 0) { finishGesture(); gest = null; }
   else if (gest && gest.type === 'pinch' && ptrs.size < 2) gest = { type: 'none' };
 }
 cv.addEventListener('pointerup', endPointer);
 cv.addEventListener('pointercancel', endPointer);
+cv.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !ptrs.size) { cursor = null; dirty(); } });
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
 cv.addEventListener('wheel', (e) => {
   if (!P) return;
@@ -608,6 +813,8 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
   else if (e.key === '+' || e.key === '=') zoomAt(cw / 2, ch / 2, 1.4);
   else if (e.key === '-') zoomAt(cw / 2, ch / 2, 1 / 1.4);
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+  else if (e.key === '[' || e.key === ']') { brushSize = Math.max(0, Math.min(3, brushSize + (e.key === ']' ? 1 : -1))); store.set(KEY.brush, String(brushSize)); syncSizes(); dirty(); }
   else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
     const n = P.c.palette.length; selectColor((P.sel + (e.key === 'ArrowRight' ? 1 : n - 1)) % n, true);
   }
@@ -625,28 +832,41 @@ function fmtTime(ms) {
   const sec = Math.round(ms / 1000), m = Math.floor(sec / 60), s = sec % 60;
   return m >= 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분` : m ? `${m}분 ${s}초` : `${s}초`;
 }
-function showComplete(celebrate) {
-  if (!P) return;
+let replayRaf = 0;
+function playTimelapse(dur) {
+  cancelAnimationFrame(replayRaf);
   const canvas = $('#cCanvas'), cell = Math.max(2, Math.ceil(300 / Math.max(P.w, P.h)));
   const { w, h, data, c } = P;
   canvas.width = w * cell; canvas.height = h * cell;
   const x = canvas.getContext('2d');
   x.fillStyle = '#fff'; x.fillRect(0, 0, canvas.width, canvas.height);
-  const order = [...data.keys()].sort((a, b) => data[a] - data[b] || a - b);
-  const t0 = performance.now(), dur = celebrate ? 1800 : 900;
+  // 실제로 칠한 순서 (중복 제거) + 빠진 칸은 번호 순으로 뒤에
+  const seen = new Uint8Array(P.n), order = [];
+  for (const i of P.order) if (!seen[i]) { seen[i] = 1; order.push(i); }
+  const rest = []; for (let i = 0; i < P.n; i++) if (!seen[i]) rest.push(i);
+  rest.sort((a, b) => data[a] - data[b] || a - b);
+  order.push(...rest);
+  const t0 = performance.now();
   let shown = 0;
   const step = (now) => {
     const upto = Math.min(order.length, Math.floor((now - t0) / dur * order.length));
     for (; shown < upto; shown++) { const i = order[shown]; x.fillStyle = c.palette[data[i]]; x.fillRect((i % w) * cell, ((i / w) | 0) * cell, cell, cell); }
-    if (shown < order.length) requestAnimationFrame(step);
+    if (shown < order.length) replayRaf = requestAnimationFrame(step);
   };
-  requestAnimationFrame(step);
+  replayRaf = requestAnimationFrame(step);
+}
+function showComplete(celebrate) {
+  if (!P) return;
+  playTimelapse(celebrate ? 3500 : 1200);
   const time = +store.get(KEY.time(P.id)) || 0;
   $('#cTitle').textContent = celebrate ? '🎉 완성했어요!' : `🏅 ${P.pic.title}`;
-  $('#cInfo').textContent = `${P.n.toLocaleString()}칸 · ${c.palette.length}가지 색` + (time > 1000 ? ` · 걸린 시간 ${fmtTime(time)}` : '');
+  $('#cCredit').textContent = `「${P.pic.title}」` + (P.pic.credit ? ` — ${P.pic.credit}` : '');
+  $('#cInfo').textContent = `${P.n.toLocaleString()}칸 · ${P.c.palette.length}가지 색` + (time > 1000 ? ` · 걸린 시간 ${fmtTime(time)}` : '')
+    + (celebrate && P.reward ? `\n🎁 선물: ${giftText(ITEM_REWARD)}` : '');
   openModal('complete');
   if (celebrate) confetti();
 }
+$('#cReplay').onclick = () => { sfx.click(); playTimelapse(4000); };
 $('#cHome').onclick = () => { closeModal('complete'); leave(); };
 $('#cAgain').onclick = () => { closeModal('complete'); resetPic(); };
 $('#cSave').onclick = () => {
