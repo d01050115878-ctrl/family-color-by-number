@@ -309,6 +309,8 @@ function openPic(id) {
   showScreen('play');
   buildPalette(); syncItems();
   resize(); fitView(); updateProgress();
+  // 칸이 작아 숫자가 안 보이면 숫자가 보이도록 가운데를 확대해서 시작
+  if (!P.finished && view.s < 16) setTimeout(() => { if (P && P.id === id) animateTo(Math.min(view.max, 18), P.w / 2, P.h / 2, 700); }, 450);
   if (P.finished) setTimeout(() => showComplete(false), 250);
   else if (P.ok === 0) toast('번호를 고르고 🖌️브러시로 쓱쓱 문질러요', 2600);
 }
@@ -602,6 +604,22 @@ $('#zIn').onclick = () => zoomAt(cw / 2, ch / 2, 1.5);
 $('#zOut').onclick = () => zoomAt(cw / 2, ch / 2, 1 / 1.5);
 $('#zFit').onclick = () => { const fit = limits(); animateTo(fit, P.w / 2, P.h / 2); };
 
+// 숫자 그림 캐시 (fillText 대신 drawImage로 빠르게)
+const numCache = new Map();
+function numSprite(n, col, fs) {
+  const key = n + '|' + col + '|' + fs + '|' + dpr;
+  let c = numCache.get(key);
+  if (c) return c;
+  if (numCache.size > 1500) numCache.clear();
+  const font = `600 ${fs}px system-ui, -apple-system, 'Malgun Gothic', sans-serif`;
+  c = document.createElement('canvas');
+  c.cw = Math.ceil(fs * 1.4); c.ch = Math.ceil(fs * 1.3);
+  c.width = Math.ceil(c.cw * dpr); c.height = Math.ceil(c.ch * dpr);
+  const x = c.getContext('2d');
+  x.scale(dpr, dpr); x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = col;
+  x.fillText(String(n), c.cw / 2, c.ch / 2 + fs * 0.05);
+  numCache.set(key, c); return c;
+}
 function draw() {
   needDraw = false;
   if (!P) return;
@@ -616,7 +634,7 @@ function draw() {
   ctx.restore();
   if (x1 < x0 || y1 < y0) return;
   const full = P.finished || peek;
-  const showNum = s >= 13 && !full, hl = '#c2cbd4';
+  const showNum = s >= 4.5 && !full, hl = '#c2cbd4';
   if (!full) {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = y * w + x, t = data[i], p = painted[i];
@@ -638,14 +656,12 @@ function draw() {
     ctx.fillRect(ox + x * s - 0.25, oy + y * s - 0.25, s + 0.75, s + 0.75);
   }
   if (showNum) {
-    const fs = Math.min(26, Math.floor(s * 0.5));
-    ctx.font = `600 ${fs}px system-ui, -apple-system, 'Malgun Gothic', sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const fs = Math.max(3, Math.min(26, Math.round(s * (s < 10 ? 0.6 : 0.5))));
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = y * w + x, t = data[i], p = painted[i];
       if (p === t + 1) continue;
-      ctx.fillStyle = p ? '#b3261e' : t === sel ? '#1f2d3a' : '#97a1ab';
-      ctx.fillText(String(t + 1), ox + (x + 0.5) * s, oy + (y + 0.54) * s);
+      const spr = numSprite(t + 1, p ? '#b3261e' : t === sel ? '#1f2d3a' : '#8a95a1', fs);
+      ctx.drawImage(spr, ox + (x + 0.5) * s - spr.cw / 2, oy + (y + 0.5) * s - spr.ch / 2, spr.cw, spr.ch);
     }
   }
   const now = performance.now();
