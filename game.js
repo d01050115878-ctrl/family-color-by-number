@@ -102,7 +102,7 @@ let mixed = null;
 function mixedList() {
   if (mixed) return mixed;
   const pre = window.CBN_PRESETS || [];
-  const groups = [pre.filter((p) => p.cat === '명화'), pre.filter((p) => p.cat !== '명화'), window.CBN_PICTURES.slice()];
+  const groups = [pre.filter((p) => p.cat === '명화'), (window.CBN_CHARACTERS || []).slice(), pre.filter((p) => p.cat !== '명화'), window.CBN_PICTURES.slice()];
   mixed = [];
   for (let k = 0; groups.some((g) => k < g.length); k++) for (const g of groups) if (k < g.length) mixed.push(g[k]);
   return mixed;
@@ -204,7 +204,7 @@ function galleryToast(msg) {
 }
 
 // ---------------- 갤러리 ----------------
-const CATS = ['전체', '명화', '풍경사진', '일러스트', '진행중', '완성', '내 사진'];
+const CATS = ['전체', '캐릭터', '명화', '풍경사진', '일러스트', '진행중', '완성', '내 사진'];
 let curCat = '전체';
 function renderChips() {
   const box = $('#chips'); box.innerHTML = '';
@@ -229,7 +229,7 @@ function drawThumb(canvas, c, painted, full) {
   }
   x.putImageData(img, 0, 0);
 }
-function picGroup(pic) { return pic.custom ? '내 사진' : pic.data ? pic.cat : '일러스트'; }
+function picGroup(pic) { return pic.custom ? '내 사진' : (pic.data || pic.cat === '캐릭터') ? pic.cat : '일러스트'; }
 function renderGallery() {
   const wrap = $('#cards'); wrap.innerHTML = '';
   if (curCat === '전체' || curCat === '내 사진') {
@@ -255,7 +255,7 @@ function renderGallery() {
     const meta = document.createElement('div'); meta.className = 'meta';
     meta.innerHTML = `<b></b><span class="credit"></span><div class="meta-row"><span class="badge ${dc}">${dl}</span><span>${c.palette.length}색 · ${pct}%</span></div><div class="bar"><i style="width:${pct}%"></i></div>`;
     meta.querySelector('b').textContent = pic.title;
-    meta.querySelector('.credit').textContent = pic.credit || (pic.custom ? '내가 만든 그림' : `일러스트 · ${pic.cat}`);
+    meta.querySelector('.credit').textContent = pic.credit || (pic.custom ? '내가 만든 그림' : pic.cat === '캐릭터' ? '오리지널 애니메이션 캐릭터' : `일러스트 · ${pic.cat}`);
     card.appendChild(meta);
     if (done) { const d = document.createElement('span'); d.className = 'done-mark'; d.textContent = '🏅'; card.appendChild(d); }
     if (pic.custom) {
