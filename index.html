@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>숫자 색칠놀이 🎨</title>
+<meta name="description" content="번호에 맞는 색을 골라 칸을 칠하면 그림이 완성되는 가족 숫자 색칠놀이. 내 사진으로 나만의 색칠 그림도 만들 수 있어요." />
+<meta name="theme-color" content="#ff7a59" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎨</text></svg>" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- 갤러리 -->
+<section id="gallery" class="screen active">
+  <header class="g-head">
+    <div class="brand">
+      <span class="logo">🎨</span>
+      <div>
+        <h1>숫자 색칠놀이</h1>
+        <p>번호에 맞는 색을 골라 칸을 칠하면 그림이 나타나요!</p>
+      </div>
+    </div>
+    <div class="g-actions">
+      <button id="btnHowto" class="icon-btn" title="놀이 방법" aria-label="놀이 방법">❓</button>
+      <button id="btnSound" class="icon-btn" title="소리 켜기/끄기" aria-label="소리">🔊</button>
+    </div>
+  </header>
+  <nav id="chips" class="chips"></nav>
+  <main id="cards" class="cards"></main>
+</section>
+
+<!-- 색칠 화면 -->
+<section id="play" class="screen">
+  <header class="p-head">
+    <button id="btnBack" class="icon-btn" title="그림 목록으로" aria-label="뒤로">←</button>
+    <div class="p-title">
+      <b id="pTitle"></b>
+      <div class="pbar"><i id="pBar"></i></div>
+    </div>
+    <span id="pPct" class="pct">0%</span>
+    <div class="tools">
+      <button id="tHint" class="icon-btn" title="남은 칸 찾기" aria-label="남은 칸 찾기">🔍</button>
+      <button id="tFill" class="icon-btn" title="채우기 도구 (이어진 칸 한 번에)" aria-label="채우기 도구">🪣</button>
+      <button id="tPan" class="icon-btn" title="손 도구 (그림 움직이기)" aria-label="이동 모드">✋</button>
+      <button id="tReset" class="icon-btn" title="처음부터 다시" aria-label="처음부터">⟲</button>
+    </div>
+  </header>
+  <div id="stage" class="stage">
+    <canvas id="board"></canvas>
+    <div class="zoom">
+      <button id="zIn" title="크게" aria-label="크게">＋</button>
+      <button id="zOut" title="작게" aria-label="작게">－</button>
+      <button id="zFit" title="전체 보기" aria-label="전체 보기">⤢</button>
+    </div>
+    <div id="toast" class="toast"></div>
+  </div>
+  <footer class="palette-wrap"><div id="palette" class="palette"></div></footer>
+</section>
+
+<!-- 놀이 방법 -->
+<div id="howto" class="modal">
+  <div class="sheet">
+    <h2>🎨 이렇게 놀아요</h2>
+    <ul class="howto-list">
+      <li><b>① 색 고르기</b> — 아래 팔레트에서 번호가 적힌 색을 눌러요. 그 번호 칸들이 진하게 표시돼요.</li>
+      <li><b>② 칠하기</b> — 같은 번호 칸을 누르거나 손가락으로 쓱쓱 문지르면 칠해져요.</li>
+      <li><b>③ 확대·이동</b> — 두 손가락으로 벌리면 커지고, 두 손가락으로 끌면 움직여요. (컴퓨터: 마우스 휠 확대, 오른쪽 버튼으로 끌기)</li>
+      <li><b>🔍 찾기</b> — 아직 못 칠한 칸으로 데려다줘요.</li>
+      <li><b>🪣 채우기</b> — 켜고 누르면 이어진 같은 번호 칸을 한 번에 칠해요.</li>
+      <li><b>📷 내 사진</b> — 사진을 올리면 나만의 색칠 그림이 만들어져요.</li>
+      <li>틀린 색으로 칠한 칸은 흐리게 보여요. 맞는 색으로 다시 칠하면 돼요. 진행 상황은 자동으로 저장돼요!</li>
+    </ul>
+    <button class="big-btn" data-close>시작하기!</button>
+  </div>
+</div>
+
+<!-- 완성 -->
+<div id="complete" class="modal">
+  <div class="sheet center">
+    <h2 id="cTitle">🎉 완성!</h2>
+    <canvas id="cCanvas" class="c-canvas"></canvas>
+    <p id="cInfo" class="c-info"></p>
+    <div class="row">
+      <button id="cSave" class="big-btn ghost">🖼 그림 저장</button>
+      <button id="cAgain" class="big-btn ghost">🔁 다시 칠하기</button>
+      <button id="cHome" class="big-btn">🏠 다른 그림</button>
+    </div>
+  </div>
+</div>
+
+<!-- 사진으로 만들기 -->
+<div id="maker" class="modal">
+  <div class="sheet">
+    <h2>📷 내 사진으로 만들기</h2>
+    <label class="drop" id="drop">
+      <input type="file" id="mFile" accept="image/*" hidden />
+      <img id="mPreview" alt="" />
+      <span id="mDropText">여기를 눌러 사진을 골라요</span>
+    </label>
+    <div class="form">
+      <label>이름 <input id="mName" maxlength="14" placeholder="내 그림" /></label>
+      <label>칸 크기
+        <select id="mSize">
+          <option value="32">쉬움 (32칸)</option>
+          <option value="48" selected>보통 (48칸)</option>
+          <option value="64">어려움 (64칸)</option>
+        </select>
+      </label>
+      <label>색 개수
+        <select id="mColors">
+          <option value="8">8가지</option>
+          <option value="12" selected>12가지</option>
+          <option value="16">16가지</option>
+          <option value="20">20가지</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <button class="big-btn ghost" data-close>취소</button>
+      <button id="mMake" class="big-btn" disabled>만들기 ✨</button>
+    </div>
+  </div>
+</div>
+
+<div id="confetti" class="confetti"></div>
+
+<script src="pictures.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
